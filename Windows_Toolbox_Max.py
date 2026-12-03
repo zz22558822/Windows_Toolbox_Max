@@ -32,12 +32,12 @@ import time
 import traceback
 import winreg
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from string import Template
 from urllib.parse import quote
 
-from PyQt6.QtCore import (QEvent, QLibraryInfo, QLocale, QRectF, QSize, Qt, QThread, QTimer,
+from PyQt6.QtCore import (QDate, QEvent, QLibraryInfo, QLocale, QRectF, QSize, Qt, QThread, QTimer,
                           QTranslator, pyqtSignal)
 from PyQt6.QtGui import (QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QKeySequence,
                          QPainter, QPen, QPixmap, QShortcut)
@@ -93,21 +93,20 @@ DEFAULT_FONT_DIR = "Fonts"         # 程式旁預設的字型資料夾名稱
 
 
 def resolve_path(text: str) -> Path:
-    """使用者輸入或 settings.json 內的路徑：相對路徑一律以程式所在的資料夾為基準。"""
+    """使用者輸入或 Windows_Toolbox_Max_Settings.json 內的路徑：相對路徑一律以程式所在的資料夾為基準。"""
     p = Path(os.path.expandvars(text.strip().strip('"')))
     return p if p.is_absolute() else APP_DIR / p
 
 
 def portable_path(p) -> str:
-    """寫進 settings.json 的路徑：在程式資料夾底下就存相對路徑，整包複製到其他電腦仍然有效。"""
+    """寫進 Windows_Toolbox_Max_Settings.json 的路徑：在程式資料夾底下就存相對路徑，整包複製到其他電腦仍然有效。"""
     try:
         rel = Path(p).resolve().relative_to(APP_DIR)
         return str(rel)
     except ValueError:
         return str(p)
 
-JSON_PATH = DATA_DIR / "shortcuts.json"
-SETTINGS_PATH = DATA_DIR / "settings.json"
+SETTINGS_PATH = DATA_DIR / "Windows_Toolbox_Max_Settings.json"     # 所有設定（含網址清單）都放這一個檔
 
 # ----------------------------------------------------------------------------
 # ICON 圖示(base64)
@@ -248,7 +247,7 @@ TOOL_SECTIONS = [
         ("字型資料夾", "已安裝的字型", "\uE8D2", "shell:fonts", "run", [EXPLORER, "shell:fonts"]),
         ("暫存資料夾", "目前使用者的 %TEMP%", "\uE74D", "%TEMP%", "run",
          [EXPLORER, os.environ.get("TEMP", r"C:\Windows\Temp")]),
-        ("本程式資料夾", "settings.json 所在位置", "\uE8B7", "程式所在資料夾", "run", [EXPLORER, str(APP_DIR)]),
+        ("本程式資料夾", "Windows_Toolbox_Max_Settings.json 所在位置", "\uE8B7", "程式所在資料夾", "run", [EXPLORER, str(APP_DIR)]),
     ]),
 ]
 
@@ -355,6 +354,24 @@ QLineEdit:hover, QComboBox:hover { border: 1px solid $scroll; }
 QLineEdit:focus, QComboBox:focus { border: 1px solid $primary; }
 QComboBox::drop-down { border: none; width: 30px; }
 QComboBox::down-arrow { image: url($arrow); width: 12px; height: 12px; }
+QFrame#datepicker { background: $alt; border: 1px solid $border; border-radius: 12px; }
+QLabel#calweek { color: $muted; font-size: 12px; font-weight: 600; background: transparent; }
+QLabel#wubig { font-size: 26px; font-weight: 700; background: transparent; }
+QPushButton#calnav { background: $card; border: 1px solid $border; border-radius: 8px; padding: 0;
+    min-width: 36px; max-width: 36px; min-height: 34px; max-height: 34px; font-size: 20px; }
+QPushButton#calnav:hover { background: $sel; border: 1px solid $primary; color: $sel_text; }
+QPushButton#calnav:disabled { color: $muted; background: transparent; border: 1px solid transparent; }
+QPushButton#daycell { background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 0;
+    min-height: 0; color: $text; }
+QPushButton#daycell:hover { background: $sel; border: 1px solid $primary; color: $sel_text; font-weight: 600; }
+QPushButton#daycell:pressed { background: $primary_press; color: #FFFFFF; }
+QPushButton#daycell[other="true"] { color: $muted; }
+QPushButton#daycell[today="true"] { border: 1px solid $scroll; font-weight: 600; }
+QPushButton#daycell[picked="true"], QPushButton#daycell[picked="true"]:hover {
+    background: $primary; border: 1px solid $primary; color: #FFFFFF; font-weight: 700; }
+QPushButton#daycell:disabled { color: $scroll; background: transparent; border: 1px solid transparent; }
+QPushButton#chipbtn { padding: 6px 16px; border-radius: 16px; min-height: 20px; background: $alt; }
+QPushButton#chipbtn:checked { background: $sel; border: 1px solid $primary; color: $sel_text; font-weight: 600; }
 QComboBox QAbstractItemView { background: $card; border: 1px solid $border; outline: 0;
     selection-background-color: $sel; selection-color: $text; padding: 4px; }
 QComboBox#logcombo { padding: 0 10px; min-height: 28px; max-height: 28px; font-size: 13px; border-radius: 7px; }
@@ -1136,8 +1153,9 @@ def job_install_gpedit(log):
         return rep.done("群組原則編輯器已存在", "ok")
     packages = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "servicing" / "Packages"
     found = []
-    for pattern in ("Microsoft-Windows-GroupPolicy-ClientTools-Package*.mum",
-                    "Microsoft-Windows-GroupPolicy-ClientExtensions-Package*.mum"):
+    # 與常見的安裝批次檔相同：檔名 Package~3* 才是主套件（先 ClientExtensions、再 ClientTools）
+    for pattern in ("Microsoft-Windows-GroupPolicy-ClientExtensions-Package~3*.mum",
+                    "Microsoft-Windows-GroupPolicy-ClientTools-Package~3*.mum"):
         found += sorted(packages.glob(pattern))
     if not found:
         rep.add("找不到元件套件", f"{packages} 內沒有 GroupPolicy 套件，這個 Windows 版本無法用此方式安裝", "err")
@@ -1228,14 +1246,14 @@ try {
 
 
 def job_netplwiz_unlock(log):
-    """Windows 10/11 預設會隱藏 netplwiz 的「使用者必須輸入使用者名稱和密碼」核取方塊，
-    把 DevicePasswordLessBuildVersion 設為 0 就會顯示，之後就能取消勾選做自動登入。"""
+    """netplwiz 的「使用者必須輸入使用者名稱和密碼」核取方塊：
+    DevicePasswordLessBuildVersion 設為 1 時方塊才會打勾（可操作），之後就能取消勾選做自動登入。"""
     rep = Report(log)
     key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device"
     old = reg_get(winreg.HKEY_LOCAL_MACHINE, key, "DevicePasswordLessBuildVersion")
     with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
-        winreg.SetValueEx(k, "DevicePasswordLessBuildVersion", 0, winreg.REG_DWORD, 0)
-    rep.add("登錄設定", f"DevicePasswordLessBuildVersion：{'（原本沒有）' if old is None else old} → 0", "ok")
+        winreg.SetValueEx(k, "DevicePasswordLessBuildVersion", 0, winreg.REG_DWORD, 1)
+    rep.add("登錄設定", f"DevicePasswordLessBuildVersion：{'（原本沒有）' if old is None else old} → 1", "ok")
     try:
         subprocess.Popen([sys32("netplwiz.exe")])
         rep.add("netplwiz", "已開啟「使用者帳戶」視窗，可以取消勾選「使用者必須輸入使用者名稱和密碼」", "ok")
@@ -1243,7 +1261,78 @@ def job_netplwiz_unlock(log):
         rep.add("netplwiz", f"無法開啟：{ex}", "err")
         return rep.done("設定完成，但無法開啟 netplwiz", "warn")
     rep.add("提醒", "若仍看不到該選項，請到 設定 → 帳戶 → 登入選項，關閉「為了提高安全性，僅允許 Windows Hello 登入」", "info")
-    return rep.done("已顯示 netplwiz 的勾選項目", "ok")
+    return rep.done("已開啟 netplwiz 限制", "ok")
+
+
+def job_touch_keyboard(log):
+    """啟動觸控鍵盤（TabTip）：先寫入目前使用者的停靠與版面偏好，再啟動程式。"""
+    rep = Report(log)
+    key = r"Software\Microsoft\TabletTip\1.7"
+    reg_set_dword(winreg.HKEY_CURRENT_USER, key, "EdgeTargetDockedState", 1)
+    reg_set_dword(winreg.HKEY_CURRENT_USER, key, "KeyboardLayoutPreference", 1)
+    rep.add("登錄設定", "EdgeTargetDockedState = 1、KeyboardLayoutPreference = 1（目前使用者）", "ok")
+    common = os.environ.get("CommonProgramFiles", r"C:\Program Files\Common Files")
+    tabtip = Path(common) / "microsoft shared" / "ink" / "TabTip.exe"
+    if not tabtip.exists():
+        rep.add("TabTip.exe", f"找不到 {tabtip}", "err")
+        return rep.done("無法啟動觸控鍵盤", "err")
+    try:
+        subprocess.Popen([str(tabtip)], creationflags=NO_WINDOW)
+        rep.add("觸控鍵盤", "已啟動；若沒有出現，請到 設定 → 時間與語言 → 輸入 → 觸控鍵盤，選擇「一律顯示」", "ok")
+    except OSError as ex:
+        rep.add("TabTip.exe", f"無法啟動：{ex}", "err")
+        return rep.done("無法啟動觸控鍵盤", "err")
+    return rep.done("已啟動觸控鍵盤", "ok")
+
+
+# ---------------------------------------------------------------- Windows 更新
+WU_KEY = r"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings"
+WU_PAUSE_END = ("PauseUpdatesExpiryTime", "PauseFeatureUpdatesEndTime", "PauseQualityUpdatesEndTime")
+WU_PAUSE_START = ("PauseUpdatesStartTime", "PauseFeatureUpdatesStartTime", "PauseQualityUpdatesStartTime")
+
+
+def wu_iso(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def job_wu_extend(log, target_date):
+    """延長「暫停更新」的期限：放寬最大暫停天數，再把暫停起訖時間寫成指定日期。target_date 為 datetime.date。"""
+    rep = Report(log)
+    now = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
+    end = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0)
+    days = (end - now).days + 1
+    if days < 1:
+        rep.add("日期無效", "指定的日期必須晚於今天", "err")
+        return rep.done("未變更 Windows 更新設定", "err")
+    flags = winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, WU_KEY, 0, flags) as k:
+        winreg.SetValueEx(k, "FlightSettingsMaxPauseDays", 0, winreg.REG_DWORD, days)
+        for name in WU_PAUSE_START:
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, wu_iso(now))
+        for name in WU_PAUSE_END:
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, wu_iso(end))
+    rep.add("暫停到", f"{end:%Y-%m-%d}（約 {days} 天）", "ok")
+    rep.add("最大暫停天數", f"FlightSettingsMaxPauseDays = {days}", "ok")
+    rep.add("提醒", "可到 設定 → Windows Update 確認「暫停更新」的日期；若沒更新請重新開啟設定頁或重新開機", "info")
+    return rep.done("已延長 Windows 更新期限", "ok")
+
+
+def job_wu_reset(log):
+    """移除上面寫入的暫停設定，恢復 Windows 預設行為。"""
+    rep = Report(log)
+    removed = 0
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, WU_KEY, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as k:
+            for name in ("FlightSettingsMaxPauseDays",) + WU_PAUSE_START + WU_PAUSE_END:
+                try:
+                    winreg.DeleteValue(k, name)
+                    removed += 1
+                except FileNotFoundError:
+                    pass
+    except FileNotFoundError:
+        pass
+    rep.add("已移除", f"{removed} 項暫停設定", "ok" if removed else "info")
+    return rep.done("已恢復 Windows 更新預設值", "ok")
 
 
 SCANCODE_NAMES = {0xE05B: "左 Win 鍵", 0xE05C: "右 Win 鍵", 0x3A: "CapsLock", 0x1D: "左 Ctrl",
@@ -2191,6 +2280,130 @@ class LogPanel(QWidget):
 # ============================================================================
 # 主視窗
 # ============================================================================
+class DatePicker(QFrame):
+    """自製月曆：整個月份直接攤開，每個日期都是按鈕（有 hover 與選取色），年月用下拉選單切換。"""
+    dateChanged = pyqtSignal(QDate)
+
+    def __init__(self, date, min_date, years=120):
+        super().__init__()
+        self.setObjectName("datepicker")
+        self._min = min_date
+        self._date = date
+        self._view = QDate(date.year(), date.month(), 1)
+        self._syncing = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 16)
+        lay.setSpacing(10)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.prev = QPushButton("\u2039")
+        self.next = QPushButton("\u203A")
+        for b, step in ((self.prev, -1), (self.next, 1)):
+            b.setObjectName("calnav")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.clicked.connect(lambda _=False, s=step: self.shift_month(s))
+        self.year_box = QComboBox()
+        for y in range(min_date.year(), min_date.year() + years + 1):
+            self.year_box.addItem(f"{y} 年", y)
+        self.month_box = QComboBox()
+        for m in range(1, 13):
+            self.month_box.addItem(f"{m} 月", m)
+        for box in (self.year_box, self.month_box):
+            box.setMaxVisibleItems(10)
+            box.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            box.currentIndexChanged.connect(self.combo_changed)
+        head.addWidget(self.prev)
+        head.addStretch()
+        head.addWidget(self.year_box)
+        head.addWidget(self.month_box)
+        head.addStretch()
+        head.addWidget(self.next)
+        lay.addLayout(head)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(4)
+        grid.setVerticalSpacing(4)
+        for c, name in enumerate("日一二三四五六"):
+            w = QLabel(name)
+            w.setObjectName("calweek")
+            w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            grid.addWidget(w, 0, c)
+        self.cells = []
+        for i in range(42):
+            b = QPushButton()
+            b.setObjectName("daycell")
+            b.setMinimumSize(40, 36)
+            b.setMaximumHeight(64)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.clicked.connect(lambda _=False, k=i: self.pick(k))
+            grid.addWidget(b, 1 + i // 7, i % 7)
+            self.cells.append([b, QDate()])
+        lay.addLayout(grid)
+        self.refresh()
+
+    def resizeEvent(self, event):
+        """格子變大時，日期數字跟著放大（14～22px）。"""
+        super().resizeEvent(event)
+        size = max(14, min(22, int(self.cells[0][0].height() * 0.4)))
+        font = QFont(self.cells[0][0].font())
+        font.setPixelSize(size)
+        for cell in self.cells:
+            cell[0].setFont(font)
+
+    def date(self):
+        return self._date
+
+    def setDate(self, d):
+        d = max(d, self._min)
+        self._view = QDate(d.year(), d.month(), 1)
+        if d != self._date:
+            self._date = d
+            self.refresh()
+            self.dateChanged.emit(d)
+        else:
+            self.refresh()
+
+    def pick(self, k):
+        self.setDate(self.cells[k][1])
+
+    def shift_month(self, step):
+        self._view = self._view.addMonths(step)
+        self.refresh()
+
+    def combo_changed(self):
+        if self._syncing:
+            return
+        self._view = QDate(self.year_box.currentData(), self.month_box.currentData(), 1)
+        self.refresh()
+
+    def refresh(self):
+        self._syncing = True
+        self.year_box.setCurrentIndex(max(0, self.year_box.findData(self._view.year())))
+        self.month_box.setCurrentIndex(self._view.month() - 1)
+        self._syncing = False
+        first_view = QDate(self._min.year(), self._min.month(), 1)
+        self.prev.setEnabled(self._view > first_view)
+        last_year = self.year_box.itemData(self.year_box.count() - 1)
+        self.next.setEnabled(not (self._view.year() == last_year and self._view.month() == 12))
+        start = self._view.addDays(-(self._view.dayOfWeek() % 7))
+        today = QDate.currentDate()
+        for i, cell in enumerate(self.cells):
+            b = cell[0]
+            d = start.addDays(i)
+            cell[1] = d
+            b.setText(str(d.day()))
+            b.setEnabled(d >= self._min)
+            b.setProperty("other", d.month() != self._view.month())
+            b.setProperty("today", d == today)
+            b.setProperty("picked", d == self._date)
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+
 class MainWindow(FrameMixin, QMainWindow):
     NAV = [
         ("快速部署", "\uE945"),
@@ -2200,6 +2413,7 @@ class MainWindow(FrameMixin, QMainWindow):
         ("字型安裝", "\uE8D2"),
         ("桌面圖示", "\uE7F4"),
         ("檔案總管", "\uE838"),
+        ("延長更新", ""),
         ("系統工具", "\uE713"),
     ]
 
@@ -2210,9 +2424,9 @@ class MainWindow(FrameMixin, QMainWindow):
         self.resize(1180 + margin, 820 + margin)
         self.setMinimumSize(900 + margin, 600 + margin)
         self.workers = []
+        self.startup_notice = None
         self.settings = self.load_settings()
         self.theme = self.settings.get("theme", "light")
-        self.startup_notice = None
         self.entries = self.load_entries()
         self.printer_files = []
 
@@ -2228,7 +2442,7 @@ class MainWindow(FrameMixin, QMainWindow):
 
         self.stack = QStackedWidget()
         for page in (self.page_quick(), self.page_shortcuts(), self.page_power(), self.page_printer(),
-                     self.page_fonts(), self.page_desktop(), self.page_explorer(), self.page_tools()):
+                     self.page_fonts(), self.page_desktop(), self.page_explorer(), self.page_update(), self.page_tools()):
             self.stack.addWidget(page)
 
         self.log_panel = LogPanel()
@@ -2291,8 +2505,20 @@ class MainWindow(FrameMixin, QMainWindow):
 
     def load_settings(self):
         try:
-            return json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("內容不是設定物件")
+            return data
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as ex:
+            # 檔案壞掉時先備份，避免下次儲存把使用者的網址清單蓋掉
+            backup = SETTINGS_PATH.with_suffix(".broken.json")
+            try:
+                shutil.copy2(SETTINGS_PATH, backup)
+            except OSError:
+                pass
+            self.startup_notice = f"Windows_Toolbox_Max_Settings.json 無法讀取（{ex}）。已備份為 {backup.name}，將以預設值開始。"
             return {}
 
     def save_settings(self):
@@ -2350,7 +2576,7 @@ class MainWindow(FrameMixin, QMainWindow):
             edit.setText(portable_path(Path(d)))
 
     def initial_dir(self, key, default_name):
-        """啟動時帶入的資料夾：settings.json 記錄的路徑還在就用它，否則改用程式旁的預設資料夾。"""
+        """啟動時帶入的資料夾：Windows_Toolbox_Max_Settings.json 記錄的路徑還在就用它，否則改用程式旁的預設資料夾。"""
         saved = self.settings.get(key, "")
         if saved and resolve_path(saved).is_dir():
             return saved
@@ -2519,28 +2745,19 @@ class MainWindow(FrameMixin, QMainWindow):
         self.run_task("快速部署", job, on_done=lambda _: self.refresh_table())
 
     # ============================================================ 網址捷徑
+    @staticmethod
+    def clean_entries(data):
+        return [{"name": str(e["name"]), "url": str(e["url"])}
+                for e in data if isinstance(e, dict) and "name" in e and "url" in e]
+
     def load_entries(self):
-        try:
-            data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
-            return [{"name": str(e["name"]), "url": str(e["url"])}
-                    for e in data if isinstance(e, dict) and "name" in e and "url" in e]
-        except FileNotFoundError:
-            return []
-        except (OSError, ValueError, TypeError) as ex:
-            # 檔案壞掉時先備份，避免下次儲存把使用者的資料蓋掉
-            backup = JSON_PATH.with_suffix(".broken.json")
-            try:
-                shutil.copy2(JSON_PATH, backup)
-            except OSError:
-                pass
-            self.startup_notice = f"shortcuts.json 無法讀取（{ex}）。已備份為 {backup.name}，將以空清單開始。"
-            return []
+        """網址清單放在設定檔的 "shortcuts" 欄位。"""
+        data = self.settings.get("shortcuts", [])
+        return self.clean_entries(data) if isinstance(data, list) else []
 
     def save_entries(self):
-        try:
-            JSON_PATH.write_text(json.dumps(self.entries, ensure_ascii=False, indent=2), encoding="utf-8")
-        except OSError as ex:
-            self.log(f"儲存 shortcuts.json 失敗：{ex}", "err")
+        self.settings["shortcuts"] = self.entries
+        self.save_settings()
 
     def merge_entries(self, found):
         """合併新的網址，名稱與網址都相同的視為重複。回傳實際新增的筆數。"""
@@ -2571,7 +2788,7 @@ class MainWindow(FrameMixin, QMainWindow):
             self.log("首次啟動：桌面上沒有找到網址捷徑，可以到「網址捷徑」頁面新增", "info")
 
     def page_shortcuts(self):
-        page, lay = make_page("網址捷徑", f"名稱與網址記錄在 {JSON_PATH.name}，可新增、編輯、刪除，並部署到公用桌面讓所有使用者都看得到。")
+        page, lay = make_page("網址捷徑", f"名稱與網址和其他設定一起記錄在 {SETTINGS_PATH.name}，可新增、編輯、刪除，並部署到公用桌面讓所有使用者都看得到。")
         card, cl = make_card()
 
         top = QHBoxLayout()
@@ -2827,7 +3044,7 @@ class MainWindow(FrameMixin, QMainWindow):
         self.printer_register.setToolTip("安裝後以 Add-PrinterDriver 註冊 INF 內的每個型號，型號很多時會比較久")
         cl.addWidget(self.printer_register)
         cl.addWidget(make_hint("勾選後會多執行 Add-PrinterDriver，讓「新增印表機」清單直接出現這些型號；型號很多時會比較久。"))
-        cl.addWidget(make_hint(f"預設資料夾：程式旁的 {DEFAULT_PRINTER_DIR}；資料夾在程式底下時，會以相對路徑記錄在 settings.json。"))
+        cl.addWidget(make_hint(f"預設資料夾：程式旁的 {DEFAULT_PRINTER_DIR}；資料夾在程式底下時，會以相對路徑記錄在 Windows_Toolbox_Max_Settings.json。"))
         row2 = QHBoxLayout()
         row2.addWidget(make_button("全選", slot=lambda: self.set_all_inf(True)))
         row2.addWidget(make_button("全不選", slot=lambda: self.set_all_inf(False)))
@@ -3093,8 +3310,9 @@ class MainWindow(FrameMixin, QMainWindow):
             ("啟用舊版相片瀏覽器", "讓「Windows 相片檢視器」可選為預設程式", "\uEB9F", "Windows Photo Viewer 登錄", self.enable_photo_viewer),
             ("用舊版相片瀏覽器開圖", "選一張圖片，直接用相片檢視器開啟", "\uEB9F", "rundll32 PhotoViewer.dll", self.open_with_photo_viewer),
             ("取得 SID", "目前使用者、本機帳號與電腦 SID", "\uE77B", "whoami /user · Win32_UserAccount", self.get_sid),
-            ("開啟 netplwiz（顯示勾選項）", "叫出「必須輸入使用者名稱和密碼」，可做自動登入", "\uE77B",
-             "DevicePasswordLessBuildVersion=0", self.unlock_netplwiz),
+            ("開啟 netplwiz 限制", "讓「必須輸入使用者名稱和密碼」打勾，可取消勾選做自動登入", "\uE77B",
+             "DevicePasswordLessBuildVersion=1", self.unlock_netplwiz),
+            ("啟動觸控鍵盤", "寫入停靠設定並開啟螢幕小鍵盤（TabTip）", "", "TabTip.exe", self.touch_keyboard),
         ]
         for name, desc, glyph, command, fn in actions:
             grid.add(self.tool_card(name, desc, glyph, command, "action", fn))
@@ -3132,8 +3350,97 @@ class MainWindow(FrameMixin, QMainWindow):
         self.run_task("取得 SID", job_get_sid, on_done=lambda r: self.show_report("SID 序號", r))
 
     def unlock_netplwiz(self):
-        self.run_task("開啟 netplwiz（顯示勾選項）", job_netplwiz_unlock,
+        self.run_task("開啟 netplwiz 限制", job_netplwiz_unlock,
                       on_done=lambda r: self.show_report("netplwiz", r))
+
+    def touch_keyboard(self):
+        self.run_task("啟動觸控鍵盤", job_touch_keyboard,
+                      on_done=lambda r: self.show_report("觸控鍵盤", r))
+
+    # ============================================================ Windows 更新
+    WU_QUICK = [("1 個月", 1), ("3 個月", 3), ("6 個月", 6), ("1 年", 12), ("100 年", 1200)]
+
+    def page_update(self):
+        page, lay = make_page("延長更新", "延長 Windows「暫停更新」的期限，突破設定頁面預設的 5 週上限。需要系統管理員權限。")
+        card, cl = make_card("暫停更新到")
+
+        row = QHBoxLayout()
+        row.setSpacing(24)
+        today = QDate.currentDate()
+        self.wu_date = DatePicker(today.addMonths(1), today.addDays(1))
+        self.wu_date.dateChanged.connect(self.wu_refresh)
+        self.wu_date.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.wu_date.setMaximumWidth(760)
+        row.addWidget(self.wu_date, 3)
+
+        side = QVBoxLayout()
+        side.setSpacing(6)
+        label = QLabel("已選擇")
+        label.setObjectName("fieldlabel")
+        side.addWidget(label)
+        self.wu_big = QLabel()
+        self.wu_big.setObjectName("wubig")
+        self.wu_big.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        side.addWidget(self.wu_big)
+        self.wu_span = QLabel()
+        self.wu_span.setObjectName("hint")
+        self.wu_span.setWordWrap(True)
+        side.addWidget(self.wu_span)
+        side.addSpacing(18)
+        label = QLabel("快速選擇（從今天起算）")
+        label.setObjectName("fieldlabel")
+        side.addWidget(label)
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        self.wu_chips = []
+        for i, (text, months) in enumerate(self.WU_QUICK):
+            b = make_button(text, "chipbtn", lambda _=False, m=months: self.wu_pick(m))
+            b.setCheckable(True)
+            b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            grid.addWidget(b, i // 2, i % 2)
+            self.wu_chips.append((b, months))
+        for c in range(2):
+            grid.setColumnStretch(c, 1)
+        side.addLayout(grid)
+        side.addStretch()
+        row.addLayout(side, 2)
+        cl.addLayout(row, 1)
+
+        act = QHBoxLayout()
+        act.addStretch()
+        act.addWidget(make_button("恢復預設", slot=self.wu_reset, tip="移除暫停設定，Windows 更新恢復正常"))
+        act.addWidget(make_button("套用", "primary", self.wu_apply))
+        cl.addLayout(act)
+        lay.addWidget(card, 1)      # 卡片隨視窗高度伸展，月曆格子跟著變大
+        self.wu_refresh()
+        return page
+
+    def wu_pick(self, months):
+        self.wu_date.setDate(QDate.currentDate().addMonths(months))
+
+    def wu_refresh(self):
+        d = self.wu_date.date()
+        today = QDate.currentDate()
+        days = today.daysTo(d)
+        years, rest = divmod(days, 365)
+        months, rest = divmod(rest, 30)
+        parts = [f"{n} {unit}" for n, unit in ((years, "年"), (months, "個月"), (rest, "天")) if n]
+        self.wu_big.setText(d.toString("yyyy-MM-dd"))
+        self.wu_span.setText(f"約 {days:,} 天後（{' '.join(parts)}）")
+        for b, months in self.wu_chips:
+            b.setChecked(d == today.addMonths(months))
+
+    def wu_apply(self):
+        d = self.wu_date.date()
+        target = datetime(d.year(), d.month(), d.day()).date()
+        if self.confirm(f"要把 Windows 更新暫停到 {d.toString('yyyy-MM-dd')} 嗎？\n期間不會收到任何更新，包括安全性更新。"):
+            self.run_task("延長 Windows 更新期限", lambda log: job_wu_extend(log, target),
+                          on_done=lambda r: self.show_report("Windows 更新", r))
+
+    def wu_reset(self):
+        if self.confirm("要移除暫停設定，恢復 Windows 更新預設行為嗎？"):
+            self.run_task("恢復 Windows 更新", job_wu_reset,
+                          on_done=lambda r: self.show_report("Windows 更新", r))
 
     def show_report(self, title, result):
         """把檢測結果用彈出視窗顯示（工作失敗時 result 會是 None，錯誤已經寫在紀錄裡）。"""
