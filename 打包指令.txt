@@ -1,0 +1,80 @@
+# Pyinstaller 打包指令
+python -m PyInstaller -F -w -i ".\LOGO.ico" ^
+  --version-file "ver.txt" ^
+  -n "Windows_Toolbox_Max" ^
+  --distpath build ^
+  --workpath build\work ^
+  --noconfirm --clean --noupx ^
+  --optimize 2 ^
+  --exclude-module tkinter ^
+  --exclude-module unittest ^
+  --exclude-module pydoc ^
+  --exclude-module distutils ^
+  --exclude-module setuptools ^
+  --exclude-module pip ^
+  --exclude-module test ^
+  --exclude-module PyQt6.QtNetwork ^
+  --exclude-module PyQt6.QtQml ^
+  --exclude-module PyQt6.QtQuick ^
+  --exclude-module PyQt6.QtSvg ^
+  --exclude-module PyQt6.QtPdf ^
+  --exclude-module PyQt6.QtOpenGL ^
+  --exclude-module PyQt6.QtMultimedia ^
+  --exclude-module PyQt6.QtSql ^
+  --exclude-module PyQt6.QtTest ^
+  ".\Windows_Toolbox_Max.py"
+
+# Pyinstaller 精簡壓縮 打包指令 (需有完成的spec)
+python -m PyInstaller Windows_Toolbox_Max.spec ^
+  --distpath build ^
+  --workpath build\work ^
+  --noconfirm ^
+  --clean
+
+
+
+
+# nuitka 打包指令
+python -m nuitka Windows_Toolbox_Max.py ^
+  --mode=onefile ^
+  --enable-plugin=pyqt6 ^
+  --enable-plugin=anti-bloat ^
+  --windows-console-mode=disable ^
+  --windows-icon-from-ico=LOGO.ico ^
+  --company-name="Chek" ^
+  --product-name="Windows_Toolbox_Max" ^
+  --file-version=1.0.0 ^
+  --product-version=1.0.0 ^
+  --file-description="Windows 工具箱 MAX" ^
+  --copyright="Copyright © 2026 Chek" ^
+  --include-data-file=LOGO.ico=img/LOGO.ico ^
+  --output-filename=Windows_Toolbox_Max.exe ^
+  --output-dir=build ^
+  --remove-output
+
+
+
+
+
+# nuitka 精簡壓縮 打包指令
+python -m nuitka Windows_Toolbox_Max.py ^
+  --mode=onefile ^
+  --enable-plugin=pyqt6 ^
+  --windows-console-mode=disable ^
+  --windows-icon-from-ico=LOGO.ico ^
+  --company-name="Chek" ^
+  --product-name="Windows_Toolbox_Max" ^
+  --file-version=1.0.0 ^
+  --product-version=1.0.0 ^
+  --file-description="Windows 工具箱 MAX" ^
+  --copyright="Copyright © 2026 Chek" ^
+  --noinclude-qt-plugins=tls,networkinformation,generic,iconengines ^
+  --noinclude-dlls=opengl32sw.dll ^
+  --noinclude-dlls=d3dcompiler_47.dll ^
+  --nofollow-import-to=tkinter,unittest,pydoc,distutils,setuptools,pip,test ^
+  --python-flag=no_docstrings ^
+  --python-flag=no_asserts ^
+  --output-filename=Windows_Toolbox_Max.exe ^
+  --output-dir=build ^
+  --remove-output
+

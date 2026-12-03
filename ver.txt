@@ -1,0 +1,29 @@
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),  # 檔案版本
+    prodvers=(1, 0, 0, 0),  # 產品版本
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '040404B0',
+          [StringStruct('CompanyName', 'Chek'),
+           StringStruct('FileDescription', 'Windows 工具箱 MAX'),
+           StringStruct('FileVersion', '1.0.0'),
+           StringStruct('InternalName', 'Windows_Toolbox_Max'),
+           StringStruct('LegalCopyright', 'Copyright © 2026 Chek'),
+           StringStruct('OriginalFilename', 'Windows_Toolbox_Max.exe'),
+           StringStruct('ProductName', 'Windows_Toolbox_Max'),
+           StringStruct('ProductVersion', '1.0.0')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [1028, 1200])])  # 繁體中文
+  ]
+)
