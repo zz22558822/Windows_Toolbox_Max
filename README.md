@@ -4,7 +4,7 @@
 
 用 Python + PyQt6 寫成，單一視窗，有淺色與深色兩種主題。
 
-> 螢幕截圖放這裡
+> ![Windows_Toolbox_Max](https://raw.githubusercontent.com/zz22558822/Windows_Toolbox_Max/refs/heads/main/img/Windows_Toolbox_Max.png)  
 
 ## 功能說明
 
